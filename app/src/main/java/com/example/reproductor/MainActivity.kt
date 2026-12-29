@@ -16,15 +16,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun ReproductorHls() {
 
@@ -66,7 +68,7 @@ fun ReproductorHls() {
         }
     }
 
-    // Control de orientación y barras del sistema
+    // Orientación y pantalla completa
     LaunchedEffect(pantallaCompleta) {
 
         val controller = WindowInsetsControllerCompat(
@@ -79,27 +81,33 @@ fun ReproductorHls() {
             activity.requestedOrientation =
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.hide(
+                WindowInsetsCompat.Type.systemBars()
+            )
 
             controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                WindowInsetsControllerCompat
+                    .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         } else {
 
             activity.requestedOrientation =
                 ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.show(
+                WindowInsetsCompat.Type.systemBars()
+            )
         }
     }
 
-    // Botón atrás para salir de pantalla completa
+    // Regresar con botón atrás
     BackHandler(enabled = pantallaCompleta) {
         pantallaCompleta = false
     }
 
     if (pantallaCompleta) {
 
+        // REPRODUCTOR HORIZONTAL
         Box(
             Modifier
                 .fillMaxSize()
@@ -108,54 +116,70 @@ fun ReproductorHls() {
 
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
-                factory = {
-                    PlayerView(it).apply {
-                        this.player = player
+
+                factory = { context ->
+
+                    PlayerView(context).apply {
+
+                        player = player
 
                         resizeMode =
                             AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 
                         useController = true
+
+                        // Botón nativo de pantalla completa
+                        setFullscreenButtonClickListener {
+                            isFullscreen ->
+                            pantallaCompleta = isFullscreen
+                        }
+
+                        setFullscreenButtonState(true)
                     }
                 },
-                update = {
-                    it.player = player
-                    it.resizeMode =
+
+                update = { view ->
+
+                    view.player = player
+
+                    view.resizeMode =
                         AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+
+                    view.setFullscreenButtonClickListener {
+                        isFullscreen ->
+                        pantallaCompleta = isFullscreen
+                    }
+
+                    view.setFullscreenButtonState(true)
                 }
             )
-
-            Button(
-                onClick = {
-                    pantallaCompleta = false
-                },
-                modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.TopEnd)
-                    .padding(12.dp)
-            ) {
-                Text("Salir")
-            }
         }
 
     } else {
 
+        // REPRODUCTOR NORMAL
         Column(
             Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .padding(16.dp),
+
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
 
             OutlinedTextField(
                 value = entrada,
+
                 onValueChange = {
                     entrada = it
                 },
+
                 label = {
                     Text("URL HLS (.m3u8)")
                 },
+
                 singleLine = true,
+
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -180,52 +204,62 @@ fun ReproductorHls() {
                         player.playWhenReady = true
                     }
                 },
+
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Reproducir")
             }
 
             if (error.isNotEmpty()) {
+
                 Text(
                     error,
                     color = MaterialTheme.colorScheme.error
                 )
             }
 
-            Box {
+            // REPRODUCTOR 16:9
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f),
 
-                AndroidView(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f),
-                    factory = {
-                        PlayerView(it).apply {
-                            this.player = player
+                factory = { context ->
 
-                            resizeMode =
-                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    PlayerView(context).apply {
 
-                            useController = true
-                        }
-                    },
-                    update = {
-                        it.player = player
-                        it.resizeMode =
+                        player = player
+
+                        resizeMode =
                             AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    }
-                )
 
-                Button(
-                    onClick = {
-                        pantallaCompleta = true
-                    },
-                    modifier = Modifier
-                        .align(androidx.compose.ui.Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Text("⛶")
+                        useController = true
+
+                        // Botón dentro de los controles inferiores
+                        setFullscreenButtonClickListener {
+                            isFullscreen ->
+                            pantallaCompleta = isFullscreen
+                        }
+
+                        setFullscreenButtonState(false)
+                    }
+                },
+
+                update = { view ->
+
+                    view.player = player
+
+                    view.resizeMode =
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+
+                    view.setFullscreenButtonClickListener {
+                        isFullscreen ->
+                        pantallaCompleta = isFullscreen
+                    }
+
+                    view.setFullscreenButtonState(false)
                 }
-            }
+            )
         }
     }
 }
