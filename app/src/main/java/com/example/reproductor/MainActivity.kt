@@ -185,13 +185,16 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     this.player = player
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = if (fullscreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     useController = true
                     setFullscreenButtonClickListener { fullscreen = it }
                 }
             },
             update = { view ->
                 view.player = player
+                view.resizeMode = if (fullscreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 view.setFullscreenButtonClickListener { fullscreen = it }
             }
         )
