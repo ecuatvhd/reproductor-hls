@@ -85,9 +85,14 @@ private fun EcuatvApp() {
             val canal = canalSeleccionado!!
             val url = EventRepository.resolverUrl(canal.url)
             if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
+                // Los HLS directos continúan usando exactamente el flujo actual de ExoPlayer.
                 HlsScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
             } else {
-                WebPlayerScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+                ScraperPlayerScreen(
+                    titulo = canal.nombre,
+                    url = url,
+                    onBack = { canalSeleccionado = null }
+                )
             }
         } else {
             Column(
@@ -165,6 +170,44 @@ private fun EcuatvApp() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var hlsUrl by remember(url) { mutableStateOf<String?>(null) }
+    var terminado by remember(url) { mutableStateOf(false) }
+
+    BackHandler { onBack() }
+
+    LaunchedEffect(url) {
+        hlsUrl = HlsScraper.extract(context, url)
+        terminado = true
+    }
+
+    when {
+        hlsUrl != null -> HlsScreen(
+            titulo = titulo,
+            url = hlsUrl!!,
+            onBack = onBack
+        )
+        terminado -> WebPlayerScreen(
+            titulo = titulo,
+            url = HlsScraper.decodePageUrl(url),
+            onBack = onBack
+        )
+        else -> Box(
+            Modifier.fillMaxSize().background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Crema)
+                Spacer(Modifier.height(14.dp))
+                Text("Buscando señal HLS…", color = Color.White)
             }
         }
     }
