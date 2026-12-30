@@ -54,6 +54,17 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 410)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val alarms = getSystemService(android.app.AlarmManager::class.java)
+            if (!alarms.canScheduleExactAlarms()) {
+                runCatching {
+                    startActivity(android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:$packageName")
+                    ))
+                }
+            }
+        }
         setContent { EcuatvApp() }
     }
     override fun onUserLeaveHint() {
@@ -297,13 +308,28 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
             }
         )
         if (controlsVisible) PlayerBackButton(onBack = onBack)
+        if (controlsVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            IconButton(
+                onClick = {
+                    activity?.let {
+                        val params = PictureInPictureParams.Builder()
+                            .setAspectRatio(Rational(16, 9))
+                            .build()
+                        runCatching { it.enterPictureInPictureMode(params) }
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(48.dp)
+            ) {
+                Text("▣", color = Color.White, fontSize = 25.sp)
+            }
+        }
         if (controlsVisible) IconButton(
             onClick = {
                 fullscreen = !fullscreen
                 if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
                 else controller?.show(WindowInsetsCompat.Type.systemBars())
             },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 58.dp, bottom = 8.dp).size(48.dp)
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).size(48.dp)
         ) {
             Text(
                 text = if (fullscreen) "⤡" else "⤢",
