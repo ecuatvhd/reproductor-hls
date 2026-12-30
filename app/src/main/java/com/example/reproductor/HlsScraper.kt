@@ -81,7 +81,7 @@ object HlsScraper {
                             if (/\.m3u8(?:[?#]|$)/i.test(u)) return u;
                           }
                           var html = document.documentElement ? document.documentElement.innerHTML : '';
-                          var m = html.match(/https?:[^"' \\t\\r\\n<>]+\\.m3u8[^"' \\t\\r\\n<>]*/i);
+                          var m = html.match(/https?:[^"' <>]+[.]m3u8[^"' <>]*/i);
                           return m ? m[0] : '';
                         })();
                     """.trimIndent()
