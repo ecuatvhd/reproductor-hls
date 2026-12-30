@@ -164,7 +164,15 @@ private fun EcuatvApp() {
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("ECUATVHD", color = Crema, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                    Column(verticalArrangement = Arrangement.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("ECUA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("TV", color = Color(0xFFFFD600), fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("HD", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Text("Fútbol HD", color = Color.White, fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { scope.launch { cargarEventos() } }) {
                         Text("ACTUALIZAR", color = Crema)
