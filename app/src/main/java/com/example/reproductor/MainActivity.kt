@@ -64,14 +64,25 @@ private fun estadoEvento(evento: Evento, ahora: Long): EstadoEvento {
     val transcurrido = ahora - inicio
     return when {
         transcurrido < 0L -> EstadoEvento.PROXIMO
-        transcurrido < 7_200_000L -> EstadoEvento.LIVE
-        transcurrido < 7_260_000L -> EstadoEvento.FINALIZADO
+        transcurrido < 6_300_000L -> EstadoEvento.LIVE
+        transcurrido < 6_360_000L -> EstadoEvento.FINALIZADO
         else -> EstadoEvento.ELIMINADO
     }
 }
 
+private fun minutoPartido(evento: Evento, ahora: Long): String {
+    val inicio = inicioEvento(evento) ?: return ""
+    val minutos = ((ahora - inicio).coerceAtLeast(0L) / 60_000L).toInt()
+    return when {
+        minutos < 45 -> "${minutos + 1}\u0027"
+        minutos < 60 -> "ET"
+        minutos < 105 -> "${minutos - 14}\u0027"
+        else -> ""
+    }
+}
+
 @Composable
-private fun EstadoEtiqueta(estado: EstadoEvento) {
+private fun EstadoEtiqueta(estado: EstadoEvento, minuto: String) {
     if (estado == EstadoEvento.SIN_FECHA || estado == EstadoEvento.PROXIMO) return
     if (estado == EstadoEvento.LIVE) {
         val transition = rememberInfiniteTransition(label = "liveBlink")
@@ -80,7 +91,7 @@ private fun EstadoEtiqueta(estado: EstadoEvento) {
             animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
             label = "liveAlpha"
         )
-        Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+        Text("LIVE  $minuto", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 3.dp).background(Color.Red, RoundedCornerShape(4.dp))
                 .alpha(alpha).padding(horizontal = 7.dp, vertical = 2.dp))
     } else {
@@ -189,7 +200,7 @@ private fun EcuatvApp() {
                                             fontSize = 16.sp, modifier = Modifier.weight(1f))
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(horaLocal(evento), color = Crema, fontWeight = FontWeight.Bold)
-                                            EstadoEtiqueta(estadoEvento(evento, reloj))
+                                            EstadoEtiqueta(estadoEvento(evento, reloj), minutoPartido(evento, reloj))
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -258,7 +269,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
             },
             update = { view ->
                 view.player = player
-                view.resizeMode = if (fullscreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.resizeMode = if (fullscreen) AspectRatioFrameLayout.RESIZE_MODE_FILL
                     else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 view.setFullscreenButtonClickListener { fullscreen = it }
             }
