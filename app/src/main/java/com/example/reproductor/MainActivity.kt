@@ -210,7 +210,7 @@ private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = Crema)
                 Spacer(Modifier.height(14.dp))
-                Text("Buscando señal HLS…", color = Color.White)
+                Text("Buscando señal ECUATVHD…", color = Color.White)
             }
         }
     }
