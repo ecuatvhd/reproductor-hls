@@ -234,7 +234,7 @@ private fun EcuatvApp() {
 @Composable
 private fun StartupAdScreen(onFinished: () -> Unit) {
     var started by remember { mutableStateOf(false) }
-    var secondsLeft by remember { mutableIntStateOf(15) }
+    var secondsLeft by remember { mutableStateOf(15) }
     var adWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
 
     LaunchedEffect(started) {
