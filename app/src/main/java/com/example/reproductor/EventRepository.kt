@@ -56,21 +56,8 @@ object EventRepository {
             }
         }
 
-        // Respeta el orden de una agenda que cruza medianoche.
-        fun minutos(hora: String): Int? {
-            val partes = hora.trim().split(":")
-            if (partes.size != 2) return null
-            val h = partes[0].toIntOrNull() ?: return null
-            val m = partes[1].toIntOrNull() ?: return null
-            if (h !in 0..23 || m !in 0..59) return null
-            return h * 60 + m
-        }
-
-        val primeraHora = eventos.mapNotNull { minutos(it.hora) }.firstOrNull() ?: 0
-        eventos.sortedBy { evento ->
-            val hora = minutos(evento.hora) ?: Int.MAX_VALUE
-            if (hora < primeraHora) hora + 24 * 60 else hora
-        }
+        // Mantiene exactamente el orden original definido en eventos.js.
+        eventos
     }
 
     fun resolverUrl(path: String): String =
