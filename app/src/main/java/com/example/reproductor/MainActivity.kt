@@ -16,6 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -185,18 +187,24 @@ private fun EcuatvApp() {
                                     }
                                     Spacer(Modifier.height(10.dp))
                                     evento.canales.forEach { canal ->
+                                        var canalEnFoco by remember(canal.nombre) { mutableStateOf(false) }
                                         Row(
                                             Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                                                .background(Color(0xFF252525), RoundedCornerShape(8.dp))
+                                                .onFocusChanged { canalEnFoco = it.isFocused }
+                                                .focusable()
+                                                .background(
+                                                    if (canalEnFoco) Crema else Color(0xFF252525),
+                                                    RoundedCornerShape(8.dp)
+                                                )
                                                 .clickable { canalSeleccionado = canal }
                                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(canal.nombre, color = Crema, fontWeight = FontWeight.SemiBold,
+                                            Text(canal.nombre, color = if (canalEnFoco) Color.Black else Crema, fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.weight(1f))
-                                            Text(canal.calidad, color = Color.LightGray, fontSize = 12.sp)
+                                            Text(canal.calidad, color = if (canalEnFoco) Color.DarkGray else Color.LightGray, fontSize = 12.sp)
                                             Spacer(Modifier.width(8.dp))
-                                            Text("▶", color = Color.White)
+                                            Text("▶", color = if (canalEnFoco) Color.Black else Color.White)
                                         }
                                     }
                                 }
@@ -478,7 +486,9 @@ private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
 @Composable
 private fun PlayerBackButton(onBack: () -> Unit) {
     Surface(
-        modifier = Modifier.padding(12.dp).size(44.dp).clickable { onBack() },
+        modifier = Modifier.padding(12.dp).size(48.dp)
+            .clickable { onBack() }
+            .focusable(),
         shape = RoundedCornerShape(50),
         color = Color(0xCC111111),
         contentColor = Color.White
