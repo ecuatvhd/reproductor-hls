@@ -1,7 +1,11 @@
 package com.example.reproductor
 
+import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -41,16 +45,28 @@ private val Fondo = Color(0xFF080808)
 private val Crema = Color(0xFFE8D9B5)
 
 class MainActivity : ComponentActivity() {
+    var pipPlaybackActive: Boolean = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 410)
+        }
         setContent { EcuatvApp() }
+    }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pipPlaybackActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPictureInPictureMode) {
+            val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+            runCatching { enterPictureInPictureMode(params) }
+        }
     }
 }
 
 @Composable
 private fun EcuatvApp() {
+    val context = LocalContext.current
     var eventos by remember { mutableStateOf<List<Evento>>(emptyList()) }
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -62,6 +78,7 @@ private fun EcuatvApp() {
         error = null
         try {
             eventos = EventRepository.cargar()
+            EventNotificationScheduler.schedule(context, eventos)
             if (eventos.isEmpty()) error = "Todavía no hay eventos disponibles."
         } catch (e: Exception) {
             error = "No se pudieron cargar los eventos. Comprueba tu conexión e inténtalo otra vez."
@@ -147,7 +164,7 @@ private fun EcuatvApp() {
                                         Text(evento.titulo, color = Color.White, fontWeight = FontWeight.Bold,
                                             fontSize = 16.sp, modifier = Modifier.weight(1f))
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text(evento.hora, color = Crema, fontWeight = FontWeight.Bold)
+                                            Text(EventTime.localTime(evento.hora), color = Crema, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -243,6 +260,12 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
         }
     }
     var fullscreen by remember { mutableStateOf(true) }
+    var controlsVisible by remember(url) { mutableStateOf(true) }
+    DisposableEffect(activity) {
+        val host = activity as? MainActivity
+        host?.pipPlaybackActive = true
+        onDispose { host?.pipPlaybackActive = false }
+    }
     DisposableEffect(activity, player) {
         activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
@@ -261,16 +284,19 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                     keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                     useController = true
+                    setControllerVisibilityListener { visibility -> controlsVisible = visibility == View.VISIBLE }
+                    showController()
                 }
             },
             update = { view ->
                 view.player = player
                 view.keepScreenOn = true
                 view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                view.setControllerVisibilityListener { visibility -> controlsVisible = visibility == View.VISIBLE }
             }
         )
-        PlayerBackButton(onBack = onBack)
-        IconButton(
+        if (controlsVisible) PlayerBackButton(onBack = onBack)
+        if (controlsVisible) IconButton(
             onClick = {
                 fullscreen = !fullscreen
                 if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
