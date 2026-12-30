@@ -11,8 +11,8 @@ data class Canal(val nombre: String, val calidad: String, val url: String)
 
 object EventRepository {
     private const val EVENTOS_URL = "https://raw.githubusercontent.com/ecuatvhd/ecuatv/main/eventos.js"
-    private const val EVENTOS_NUEVOS_URL = "https://raw.githubusercontent.com/ecuatvhd/ecuatv/main/eventos2.js"
-    private const val FECHAS_URL = "https://raw.githubusercontent.com/ecuatvhd/reproductor-hls/feature/ecuatvhd-app/fechas_eventos.json"
+    // Este archivo contiene los eventos nuevos COMPLETOS, incluida su fecha y hora.
+    private const val EVENTOS_FECHADOS_URL = "https://ecuatvhd.github.io/ecuatv/fechaseventos.json"
     private const val WEB_BASE = "https://ecuatvhd.github.io/"
 
     suspend fun cargar(): List<Evento> = withContext(Dispatchers.IO) {
@@ -23,6 +23,7 @@ object EventRepository {
             setRequestProperty("User-Agent", "ECUATVHD-Android")
         }.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
 
+        // Admite tanto const EVENTOS_DATA = [...] como un array JSON directo.
         fun leerArray(source: String): JSONArray {
             val start = source.indexOf('[')
             val end = source.lastIndexOf(']')
@@ -30,35 +31,47 @@ object EventRepository {
             return JSONArray(source.substring(start, end + 1))
         }
 
-        val arrays = mutableListOf(leerArray(descargar(EVENTOS_URL)))
-        try { arrays.add(leerArray(descargar(EVENTOS_NUEVOS_URL))) } catch (_: Exception) { }
-
-        val fechas = try {
-            val json = JSONObject(descargar(FECHAS_URL)).optJSONArray("eventos") ?: JSONArray()
-            buildMap {
-                for (i in 0 until json.length()) {
-                    val item = json.getJSONObject(i)
-                    val titulo = item.optString("titulo", "").trim()
-                    val fecha = item.optString("fecha", "").trim()
-                    if (titulo.isNotBlank() && fecha.isNotBlank()) put(titulo, fecha)
+        fun convertir(array: JSONArray): List<Evento> = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val canalesJson = item.optJSONArray("canales") ?: JSONArray()
+                val canales = buildList {
+                    for (j in 0 until canalesJson.length()) {
+                        val canal = canalesJson.getJSONObject(j)
+                        val url = canal.optString("url", "")
+                        if (url.isNotBlank()) {
+                            add(Canal(
+                                canal.optString("nombre", "Canal"),
+                                canal.optString("calidad", ""),
+                                url
+                            ))
+                        }
+                    }
+                }
+                if (canales.isNotEmpty()) {
+                    add(Evento(
+                        clase = item.optString("clase", ""),
+                        titulo = item.optString("titulo", "Evento"),
+                        hora = item.optString("hora", ""),
+                        fecha = item.optString("fecha", ""),
+                        canales = canales
+                    ))
                 }
             }
-        } catch (_: Exception) { emptyMap() }
+        }
 
-        buildList {
-            for (array in arrays) for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
-                val titulo = item.optString("titulo", "Evento")
-                val channelJson = item.optJSONArray("canales") ?: JSONArray()
-                val channels = buildList {
-                    for (j in 0 until channelJson.length()) {
-                        val ch = channelJson.getJSONObject(j)
-                        add(Canal(ch.optString("nombre", "Canal"), ch.optString("calidad", ""), ch.optString("url", "")))
-                    }
-                }.filter { it.url.isNotBlank() }
-                add(Evento(item.optString("clase", ""), titulo, item.optString("hora", ""), fechas[titulo] ?: "", channels))
-            }
-        }.filter { it.canales.isNotEmpty() }
+        // Los eventos originales se conservan y se cargan desde eventos.js.
+        val originales = convertir(leerArray(descargar(EVENTOS_URL)))
+
+        // Los eventos nuevos y sus fechas vienen juntos desde fechaseventos.json.
+        // Si este archivo no está disponible, la agenda original sigue funcionando.
+        val nuevos = try {
+            convertir(leerArray(descargar(EVENTOS_FECHADOS_URL)))
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        originales + nuevos
     }
 
     fun resolverUrl(path: String): String =
