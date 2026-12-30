@@ -446,7 +446,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                 if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
                 else controller?.show(WindowInsetsCompat.Type.systemBars())
             },
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 72.dp).size(48.dp)
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 12.dp).size(48.dp)
         ) {
             Text(
                 text = if (fullscreen) "⤡" else "⤢",
