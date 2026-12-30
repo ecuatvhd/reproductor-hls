@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -241,7 +244,14 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
             playWhenReady = true
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    var fullscreen by remember { mutableStateOf(true) }
+    DisposableEffect(activity, player) {
+        activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            player.release()
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -250,16 +260,32 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                 (android.view.LayoutInflater.from(ctx)
                     .inflate(R.layout.player_view_texture, null, false) as PlayerView).apply {
                     this.player = player
+                    keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                     useController = true
                 }
             },
             update = { view ->
                 view.player = player
+                view.keepScreenOn = true
                 view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
             }
         )
         PlayerBackButton(onBack = onBack)
+        IconButton(
+            onClick = {
+                fullscreen = !fullscreen
+                if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
+                else controller?.show(WindowInsetsCompat.Type.systemBars())
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 58.dp, bottom = 8.dp).size(48.dp)
+        ) {
+            Icon(
+                imageVector = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                contentDescription = if (fullscreen) "Salir de pantalla completa" else "Pantalla completa",
+                tint = Color.White
+            )
+        }
     }
 }
 
