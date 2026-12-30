@@ -247,7 +247,8 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                (android.view.LayoutInflater.from(ctx)
+                    .inflate(R.layout.player_view_texture, null, false) as PlayerView).apply {
                     this.player = player
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                     useController = true
