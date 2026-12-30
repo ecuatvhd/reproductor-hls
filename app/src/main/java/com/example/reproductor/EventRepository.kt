@@ -3,24 +3,32 @@ package com.example.reproductor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URL
 
 data class Evento(val clase: String, val titulo: String, val hora: String, val fecha: String, val canales: List<Canal>)
 data class Canal(val nombre: String, val calidad: String, val url: String)
 
 object EventRepository {
-    // La agenda fechada es la única fuente de eventos de la APK.
-    // No se mezclan eventos.js para evitar eventos antiguos sin fecha.
+    // La APK usa la agenda fechada y resuelve cada codigo contra el catalogo.
+    // eventos.js permanece independiente y no se descarga ni se modifica.
     private const val EVENTOS_FECHADOS_URL = "https://ecuatvhd.github.io/ecuatv/fechaseventos.json"
+    private const val CANALES_URL = "https://raw.githubusercontent.com/ecuatvhd/ecuatv/refs/heads/main/canales.json"
     private const val WEB_BASE = "https://ecuatvhd.github.io/"
 
-    suspend fun cargar(): List<Evento> = withContext(Dispatchers.IO) {
-        val source = URL(EVENTOS_FECHADOS_URL).openConnection().apply {
+    private fun descargar(url: String): String =
+        URL(url).openConnection().apply {
             connectTimeout = 15000
             readTimeout = 15000
             setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Pragma", "no-cache")
             setRequestProperty("User-Agent", "ECUATVHD-Android")
         }.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+    suspend fun cargar(): List<Evento> = withContext(Dispatchers.IO) {
+        // Ambos archivos se consultan de nuevo al actualizar la agenda.
+        val source = descargar(EVENTOS_FECHADOS_URL)
+        val catalogo = JSONObject(descargar(CANALES_URL))
 
         // Admite un arreglo JSON directo o el formato const EVENTOS_DATA = [...];
         val start = source.indexOf('[')
@@ -30,24 +38,32 @@ object EventRepository {
 
         buildList {
             for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
+                val item = array.optJSONObject(i) ?: continue
                 val fecha = item.optString("fecha", "")
                 val hora = item.optString("hora", "")
                 val canalesJson = item.optJSONArray("canales") ?: JSONArray()
 
-                // Solo se aceptan eventos con fecha, hora y al menos un canal válido.
                 if (!fecha.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) ||
                     !hora.matches(Regex("\\d{2}:\\d{2}"))) continue
 
                 val canales = buildList {
                     for (j in 0 until canalesJson.length()) {
-                        val canal = canalesJson.getJSONObject(j)
-                        val url = canal.optString("url", "").trim()
+                        val canal = canalesJson.optJSONObject(j) ?: continue
+                        val codigo = canal.optString("codigo", "").trim()
+
+                        // Nuevo formato: codigo identifica una clave de canales.json.
+                        // Compatibilidad: se acepta url en eventos antiguos mientras se migra el generador.
+                        val urlCatalogo = if (codigo.isNotBlank()) {
+                            catalogo.optJSONObject(codigo)?.optString("src", "")?.trim().orEmpty()
+                        } else ""
+                        val urlAnterior = canal.optString("url", "").trim()
+                        val url = urlCatalogo.ifBlank { urlAnterior }
+
                         if (url.isNotBlank()) {
                             add(Canal(
-                                canal.optString("nombre", "Canal"),
-                                canal.optString("calidad", ""),
-                                url
+                                nombre = canal.optString("nombre", "Canal").ifBlank { "Canal" },
+                                calidad = canal.optString("calidad", ""),
+                                url = url
                             ))
                         }
                     }
