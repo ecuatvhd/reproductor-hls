@@ -242,7 +242,22 @@ private fun EcuatvApp() {
 private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? ComponentActivity
-    var fullscreen by remember { mutableStateOf(false) }
+    val controller = remember(activity) {
+        activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView) }
+    }
+
+    LaunchedEffect(activity) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    BackHandler { onBack() }
+
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
@@ -251,69 +266,66 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    LaunchedEffect(fullscreen) {
-        activity?.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        val controller = activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView) }
-        if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
-        else controller?.show(WindowInsetsCompat.Type.systemBars())
-    }
-    BackHandler(enabled = fullscreen) { fullscreen = false }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        if (!fullscreen) {
-            TextButton(onClick = onBack) { Text("‹  VOLVER", color = Crema) }
-            Text(titulo, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-        AndroidView(
-            modifier = if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    resizeMode = if (fullscreen) AspectRatioFrameLayout.RESIZE_MODE_FILL
-                        else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    useController = true
-                    setFullscreenButtonClickListener { fullscreen = it }
-                }
-            },
-            update = { view ->
-                view.player = player
-                view.resizeMode = if (fullscreen) AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                view.setFullscreenButtonClickListener { fullscreen = it }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                this.player = player
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                useController = true
             }
-        )
-    }
+        },
+        update = { view ->
+            view.player = player
+            view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+        }
+    )
 }
 
 @Composable
 private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹ VOLVER", color = Crema) }
-            Text(titulo, color = Color.White, fontWeight = FontWeight.SemiBold)
-        }
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                android.webkit.WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.javaScriptCanOpenWindowsAutomatically = false
-                    settings.setSupportMultipleWindows(false)
-                    webViewClient = object : android.webkit.WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: android.webkit.WebView,
-                            request: android.webkit.WebResourceRequest
-                        ): Boolean {
-                            val scheme = request.url.scheme?.lowercase()
-                            return scheme != "http" && scheme != "https"
-                        }
-                    }
-                    webChromeClient = android.webkit.WebChromeClient()
-                    loadUrl(url)
-                }
-            }
-        )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? ComponentActivity
+    val controller = remember(activity) {
+        activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView) }
     }
+
+    LaunchedEffect(activity) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    BackHandler { onBack() }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                settings.loadsImagesAutomatically = true
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: android.webkit.WebView,
+                        request: android.webkit.WebResourceRequest
+                    ): Boolean {
+                        val scheme = request.url.scheme?.lowercase()
+                        return scheme != "http" && scheme != "https"
+                    }
+                }
+                webChromeClient = android.webkit.WebChromeClient()
+                loadUrl(url)
+            }
+        }
+    )
 }
