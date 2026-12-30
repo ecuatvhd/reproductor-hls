@@ -18,8 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -280,10 +278,10 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
             },
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 58.dp, bottom = 8.dp).size(48.dp)
         ) {
-            Icon(
-                imageVector = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                contentDescription = if (fullscreen) "Salir de pantalla completa" else "Pantalla completa",
-                tint = Color.White
+            Text(
+                text = if (fullscreen) "⤡" else "⤢",
+                color = Color.White,
+                fontSize = 25.sp
             )
         }
     }
