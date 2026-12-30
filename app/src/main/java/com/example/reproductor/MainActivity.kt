@@ -1,20 +1,24 @@
-
 package com.example.reproductor
 
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -24,15 +28,125 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-class MainActivity : ComponentActivity() {
+private val Fondo = Color(0xFF080808)
+private val Crema = Color(0xFFE8D9B5)
 
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        setContent { EcuatvApp() }
+    }
+}
 
-        setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    ReproductorHls()
+@Composable
+private fun EcuatvApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var eventos by remember { mutableStateOf<List<Evento>>(emptyList()) }
+    var cargando by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
+
+    suspend fun cargarEventos() {
+        cargando = true
+        error = null
+        try {
+            eventos = EventRepository.cargar()
+            if (eventos.isEmpty()) error = "Todavía no hay eventos disponibles."
+        } catch (e: Exception) {
+            error = "No se pudieron cargar los eventos. Comprueba tu conexión e inténtalo otra vez."
+        } finally {
+            cargando = false
+        }
+    }
+
+    LaunchedEffect(Unit) { cargarEventos() }
+
+    BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = Fondo,
+            surface = Color(0xFF171717),
+            primary = Crema,
+            onBackground = Color.White,
+            onSurface = Color.White
+        )
+    ) {
+        if (canalSeleccionado != null) {
+            val canal = canalSeleccionado!!
+            val url = EventRepository.resolverUrl(canal.url)
+            if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
+                HlsScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+            } else {
+                WebPlayerScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().background(Fondo)
+                    .statusBarsPadding().navigationBarsPadding()
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ECUATVHD", color = Crema, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { kotlinx.coroutines.MainScope().launch { cargarEventos() } }) {
+                        Text("ACTUALIZAR", color = Crema)
+                    }
+                }
+                when {
+                    cargando -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Crema)
+                    }
+                    error != null -> Column(
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(error!!, color = Color.White)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { kotlinx.coroutines.MainScope().launch { cargarEventos() } }) {
+                            Text("Reintentar")
+                        }
+                    }
+                    else -> LazyColumn(
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(eventos) { evento ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF191919)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(evento.titulo, color = Color.White, fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                        Text(evento.hora, color = Crema, fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    evento.canales.forEach { canal ->
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                                .background(Color(0xFF252525), RoundedCornerShape(8.dp))
+                                                .clickable { canalSeleccionado = canal }
+                                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(canal.nombre, color = Crema, fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f))
+                                            Text(canal.calidad, color = Color.LightGray, fontSize = 12.sp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("▶", color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -41,226 +155,80 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(UnstableApi::class)
 @Composable
-fun ReproductorHls() {
-
-    val ctx = LocalContext.current
-    val activity = ctx as ComponentActivity
-
-    var entrada by rememberSaveable {
-        mutableStateOf("")
-    }
-
-    var error by remember {
-        mutableStateOf("")
-    }
-
-    var pantallaCompleta by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    val player = remember {
-        ExoPlayer.Builder(ctx).build()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            player.release()
+private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? ComponentActivity
+    var fullscreen by remember { mutableStateOf(false) }
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            prepare()
+            playWhenReady = true
         }
     }
-
-    // Orientación y pantalla completa
-    LaunchedEffect(pantallaCompleta) {
-
-        val controller = WindowInsetsControllerCompat(
-            activity.window,
-            activity.window.decorView
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(fullscreen) {
+        activity?.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val controller = activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView) }
+        if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
+        else controller?.show(WindowInsetsCompat.Type.systemBars())
+    }
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        if (!fullscreen) {
+            TextButton(onClick = onBack) { Text("‹  VOLVER", color = Crema) }
+            Text(titulo, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        AndroidView(
+            modifier = if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    this.player = player
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    useController = true
+                    setFullscreenButtonClickListener { fullscreen = it }
+                    setFullscreenButtonState(fullscreen)
+                }
+            },
+            update = { view ->
+                view.player = player
+                view.setFullscreenButtonClickListener { fullscreen = it }
+                view.setFullscreenButtonState(fullscreen)
+            }
         )
-
-        if (pantallaCompleta) {
-
-            activity.requestedOrientation =
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-
-            controller.hide(
-                WindowInsetsCompat.Type.systemBars()
-            )
-
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat
-                    .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-
-        } else {
-
-            activity.requestedOrientation =
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-
-            controller.show(
-                WindowInsetsCompat.Type.systemBars()
-            )
-        }
-    }
-
-    // Regresar con botón atrás
-    BackHandler(enabled = pantallaCompleta) {
-        pantallaCompleta = false
-    }
-
-    if (pantallaCompleta) {
-
-        // REPRODUCTOR HORIZONTAL
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-        ) {
-
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-
-                factory = { context ->
-
-                    PlayerView(context).apply {
-
-                        player = player
-
-                        resizeMode =
-                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-
-                        useController = true
-
-                        // Botón nativo de pantalla completa
-                        setFullscreenButtonClickListener {
-                            isFullscreen ->
-                            pantallaCompleta = isFullscreen
-                        }
-
-                        setFullscreenButtonState(true)
-                    }
-                },
-
-                update = { view ->
-
-                    view.player = player
-
-                    view.resizeMode =
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-
-                    view.setFullscreenButtonClickListener {
-                        isFullscreen ->
-                        pantallaCompleta = isFullscreen
-                    }
-
-                    view.setFullscreenButtonState(true)
-                }
-            )
-        }
-
-    } else {
-
-        // REPRODUCTOR NORMAL
-        Column(
-            Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .padding(16.dp),
-
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-
-            OutlinedTextField(
-                value = entrada,
-
-                onValueChange = {
-                    entrada = it
-                },
-
-                label = {
-                    Text("URL HLS (.m3u8)")
-                },
-
-                singleLine = true,
-
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = {
-
-                    val u = entrada.trim()
-
-                    if (!u.startsWith("https://")) {
-
-                        error = "Usa una URL que empiece por https://"
-
-                    } else {
-
-                        error = ""
-
-                        player.setMediaItem(
-                            MediaItem.fromUri(u)
-                        )
-
-                        player.prepare()
-                        player.playWhenReady = true
-                    }
-                },
-
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Reproducir")
-            }
-
-            if (error.isNotEmpty()) {
-
-                Text(
-                    error,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            // REPRODUCTOR 16:9
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f),
-
-                factory = { context ->
-
-                    PlayerView(context).apply {
-
-                        player = player
-
-                        resizeMode =
-                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-
-                        useController = true
-
-                        // Botón dentro de los controles inferiores
-                        setFullscreenButtonClickListener {
-                            isFullscreen ->
-                            pantallaCompleta = isFullscreen
-                        }
-
-                        setFullscreenButtonState(false)
-                    }
-                },
-
-                update = { view ->
-
-                    view.player = player
-
-                    view.resizeMode =
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-
-                    view.setFullscreenButtonClickListener {
-                        isFullscreen ->
-                        pantallaCompleta = isFullscreen
-                    }
-
-                    view.setFullscreenButtonState(false)
-                }
-            )
-        }
     }
 }
 
+@Composable
+private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ VOLVER", color = Crema) }
+            Text(titulo, color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                android.webkit.WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.setSupportMultipleWindows(false)
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: android.webkit.WebView,
+                            request: android.webkit.WebResourceRequest
+                        ): Boolean {
+                            val scheme = request.url.scheme?.lowercase()
+                            return scheme != "http" && scheme != "https"
+                        }
+                    }
+                    webChromeClient = android.webkit.WebChromeClient()
+                    loadUrl(url)
+                }
+            }
+        )
+    }
+}
