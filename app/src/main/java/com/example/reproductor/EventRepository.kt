@@ -9,6 +9,7 @@ data class Evento(
     val clase: String,
     val titulo: String,
     val hora: String,
+    val fecha: String,
     val canales: List<Canal>
 )
 
@@ -56,6 +57,7 @@ object EventRepository {
                         clase = item.optString("clase", ""),
                         titulo = item.optString("titulo", "Evento"),
                         hora = item.optString("hora", ""),
+                        fecha = item.optString("fecha", ""),
                         canales = channels
                     )
                 )
