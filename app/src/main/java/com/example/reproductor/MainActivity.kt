@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -284,7 +285,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                     keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                     useController = true
-                    setControllerVisibilityListener { visibility -> controlsVisible = visibility == View.VISIBLE }
+                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility: Int -> controlsVisible = visibility == View.VISIBLE })
                     showController()
                 }
             },
@@ -292,7 +293,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                 view.player = player
                 view.keepScreenOn = true
                 view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                view.setControllerVisibilityListener { visibility -> controlsVisible = visibility == View.VISIBLE }
+                view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility: Int -> controlsVisible = visibility == View.VISIBLE })
             }
         )
         if (controlsVisible) PlayerBackButton(onBack = onBack)
