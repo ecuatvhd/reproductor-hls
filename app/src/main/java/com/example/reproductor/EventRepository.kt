@@ -28,7 +28,7 @@ object EventRepository {
         require(start >= 0 && end > start) { "eventos.js no contiene un arreglo válido" }
         val array = JSONArray(source.substring(start, end + 1))
 
-        buildList {
+        val eventos = buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val canalesJson = item.optJSONArray("canales") ?: JSONArray()
@@ -56,9 +56,7 @@ object EventRepository {
             }
         }
 
-        // Ordena por hora de reloj, respetando el cambio de día de la agenda:
-        // si la lista comienza por la tarde/noche (por ejemplo 19:00),
-        // las horas 01:00 y 02:00 se colocan después de medianoche.
+        // Respeta el orden de una agenda que cruza medianoche.
         fun minutos(hora: String): Int? {
             val partes = hora.trim().split(":")
             if (partes.size != 2) return null
@@ -68,8 +66,8 @@ object EventRepository {
             return h * 60 + m
         }
 
-        val primeraHora = firstNotNullOfOrNull { minutos(it.hora) } ?: 0
-        sortedBy { evento ->
+        val primeraHora = eventos.mapNotNull { minutos(it.hora) }.firstOrNull() ?: 0
+        eventos.sortedBy { evento ->
             val hora = minutos(evento.hora) ?: Int.MAX_VALUE
             if (hora < primeraHora) hora + 24 * 60 else hora
         }
