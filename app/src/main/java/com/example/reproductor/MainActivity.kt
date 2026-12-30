@@ -200,20 +200,23 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
     }
     DisposableEffect(player) { onDispose { player.release() } }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize().background(Color.Black),
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                this.player = player
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                useController = true
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    this.player = player
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    useController = true
+                }
+            },
+            update = { view ->
+                view.player = player
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
             }
-        },
-        update = { view ->
-            view.player = player
-            view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-        }
-    )
+        )
+        PlayerBackButton(onBack = onBack)
+    }
 }
 
 @Composable
@@ -236,37 +239,113 @@ private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
     }
     BackHandler { onBack() }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize().background(Color.Black),
-        factory = { ctx ->
-            android.webkit.WebView(ctx).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.javaScriptCanOpenWindowsAutomatically = false
-                settings.setSupportMultipleWindows(false)
-                settings.loadsImagesAutomatically = true
-                webViewClient = object : android.webkit.WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: android.webkit.WebView,
-                        request: android.webkit.WebResourceRequest
-                    ): Boolean {
-                        val scheme = request.url.scheme?.lowercase()
-                        return scheme != "http" && scheme != "https"
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val container = android.widget.FrameLayout(ctx)
+                val webView = android.webkit.WebView(ctx)
+                container.addView(
+                    webView,
+                    android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                webView.apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    // Mantiene target=_blank dentro de esta misma vista y no crea ventanas nuevas.
+                    settings.setSupportMultipleWindows(false)
+                    settings.loadsImagesAutomatically = true
+                    settings.safeBrowsingEnabled = true
+
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: android.webkit.WebView,
+                            request: android.webkit.WebResourceRequest
+                        ): Boolean {
+                            val scheme = request.url.scheme?.lowercase()
+                            // HTTP/HTTPS siguen dentro del mismo WebView; bloquea intent:, market:, etc.
+                            return scheme != "http" && scheme != "https"
+                        }
+
+                        @Suppress("DEPRECATION")
+                        override fun shouldOverrideUrlLoading(
+                            view: android.webkit.WebView,
+                            url: String
+                        ): Boolean {
+                            val scheme = android.net.Uri.parse(url).scheme?.lowercase()
+                            return scheme != "http" && scheme != "https"
+                        }
                     }
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        private var customView: android.view.View? = null
+                        private var customViewCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
+
+                        // Bloquea window.open(), anuncios emergentes y ventanas target=_blank.
+                        override fun onCreateWindow(
+                            view: android.webkit.WebView,
+                            isDialog: Boolean,
+                            isUserGesture: Boolean,
+                            resultMsg: android.os.Message
+                        ): Boolean = false
+
+                        // Permite video HTML5 en pantalla completa sin abrir otra ventana.
+                        override fun onShowCustomView(
+                            view: android.view.View,
+                            callback: android.webkit.WebChromeClient.CustomViewCallback
+                        ) {
+                            if (customView != null) {
+                                callback.onCustomViewHidden()
+                                return
+                            }
+                            customView = view
+                            customViewCallback = callback
+                            webView.visibility = android.view.View.GONE
+                            container.addView(
+                                view,
+                                android.widget.FrameLayout.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+
+                        override fun onHideCustomView() {
+                            customView?.let { container.removeView(it) }
+                            customView = null
+                            webView.visibility = android.view.View.VISIBLE
+                            customViewCallback?.onCustomViewHidden()
+                            customViewCallback = null
+                        }
+
+                        override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                            request.deny()
+                        }
+                    }
+                    loadUrl(url)
                 }
-                webChromeClient = object : android.webkit.WebChromeClient() {
-                    // Rechaza window.open(), target=_blank y ventanas emergentes.
-                    override fun onCreateWindow(
-                        view: android.webkit.WebView,
-                        isDialog: Boolean,
-                        isUserGesture: Boolean,
-                        resultMsg: android.os.Message
-                    ): Boolean = false
-                }
-                loadUrl(url)
+                container
             }
+        )
+        PlayerBackButton(onBack = onBack)
+    }
+}
+
+@Composable
+private fun PlayerBackButton(onBack: () -> Unit) {
+    Surface(
+        modifier = Modifier.padding(12.dp).size(44.dp).clickable { onBack() },
+        shape = RoundedCornerShape(50),
+        color = Color(0xCC111111),
+        contentColor = Color.White
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text("‹", fontSize = 36.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium)
         }
-    )
+    }
 }
