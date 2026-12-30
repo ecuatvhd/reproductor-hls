@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,7 @@ private fun EcuatvApp() {
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
+    val scope = rememberCoroutineScope()
 
     suspend fun cargarEventos() {
         cargando = true
@@ -93,7 +95,7 @@ private fun EcuatvApp() {
                 ) {
                     Text("ECUATVHD", color = Crema, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { kotlinx.coroutines.MainScope().launch { cargarEventos() } }) {
+                    TextButton(onClick = { scope.launch { cargarEventos() } }) {
                         Text("ACTUALIZAR", color = Crema)
                     }
                 }
