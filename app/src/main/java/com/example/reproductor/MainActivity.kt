@@ -64,8 +64,8 @@ private fun estadoEvento(evento: Evento, ahora: Long): EstadoEvento {
     val transcurrido = ahora - inicio
     return when {
         transcurrido < 0L -> EstadoEvento.PROXIMO
-        transcurrido < 6_300_000L -> EstadoEvento.LIVE
-        transcurrido < 6_360_000L -> EstadoEvento.FINALIZADO
+        transcurrido < 7_200_000L -> EstadoEvento.LIVE
+        transcurrido < 7_260_000L -> EstadoEvento.FINALIZADO
         else -> EstadoEvento.ELIMINADO
     }
 }
