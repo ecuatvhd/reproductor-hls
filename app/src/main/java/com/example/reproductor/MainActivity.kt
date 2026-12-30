@@ -264,12 +264,26 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
     }
     BackHandler { onBack() }
 
+    // Perfil HLS equilibrado: arranque ágil sin dejar el búfer demasiado corto.
     val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-            playWhenReady = true
-        }
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                12_000, // búfer mínimo
+                50_000, // búfer máximo
+                1_000,  // iniciar reproducción
+                2_000   // reanudar después de un corte
+            )
+            .setBackBuffer(0, false)
+            .build()
+
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(url))
+                prepare()
+                playWhenReady = true
+            }
     }
     var fullscreen by remember { mutableStateOf(true) }
     var controlsVisible by remember(url) { mutableStateOf(true) }
