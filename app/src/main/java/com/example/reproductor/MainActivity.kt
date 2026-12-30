@@ -43,7 +43,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun EcuatvApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var eventos by remember { mutableStateOf<List<Evento>>(emptyList()) }
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -64,7 +63,6 @@ private fun EcuatvApp() {
     }
 
     LaunchedEffect(Unit) { cargarEventos() }
-
     BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
 
     MaterialTheme(
@@ -109,7 +107,7 @@ private fun EcuatvApp() {
                     ) {
                         Text(error!!, color = Color.White)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { kotlinx.coroutines.MainScope().launch { cargarEventos() } }) {
+                        Button(onClick = { scope.launch { cargarEventos() } }) {
                             Text("Reintentar")
                         }
                     }
@@ -190,13 +188,11 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     useController = true
                     setFullscreenButtonClickListener { fullscreen = it }
-                    setFullscreenButtonState(fullscreen)
                 }
             },
             update = { view ->
                 view.player = player
                 view.setFullscreenButtonClickListener { fullscreen = it }
-                view.setFullscreenButtonState(fullscreen)
             }
         )
     }
