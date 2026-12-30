@@ -24,6 +24,8 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.time.LocalDate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.media3.ui.PlayerView
 private val Fondo = Color(0xFF080808)
 
 private val Crema = Color(0xFFE8D9B5)
+private const val ADSTERRA_SMARTLINK = "https://budgetezy.org/4/cac9ae4158ca85c82b78d26418695883"
 
 class MainActivity : ComponentActivity() {
     var pipPlaybackActive: Boolean = false
@@ -83,6 +86,7 @@ private fun EcuatvApp() {
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
+    var mostrarPublicidad by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun cargarEventos() {
@@ -99,7 +103,21 @@ private fun EcuatvApp() {
         }
     }
 
-    LaunchedEffect(Unit) { cargarEventos() }
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("ecu_atvhd_ads", android.content.Context.MODE_PRIVATE)
+        val today = LocalDate.now().toString()
+        val savedDay = prefs.getString("day", null)
+        val shown = if (savedDay == today) prefs.getInt("shown", 0) else 0
+        if (savedDay != today) {
+            prefs.edit().putString("day", today).putInt("shown", 0).apply()
+        }
+        if (shown < 2) {
+            prefs.edit().putString("day", today).putInt("shown", shown + 1).apply()
+            mostrarPublicidad = true
+        } else {
+            cargarEventos()
+        }
+    }
     BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
 
     MaterialTheme(
@@ -111,7 +129,14 @@ private fun EcuatvApp() {
             onSurface = Color.White
         )
     ) {
-        if (canalSeleccionado != null) {
+        if (mostrarPublicidad) {
+            StartupAdScreen(
+                onFinished = {
+                    mostrarPublicidad = false
+                    scope.launch { cargarEventos() }
+                }
+            )
+        } else if (canalSeleccionado != null) {
             val canal = canalSeleccionado!!
             val url = EventRepository.resolverUrl(canal.url)
             if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
@@ -199,6 +224,123 @@ private fun EcuatvApp() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun StartupAdScreen(onFinished: () -> Unit) {
+    var started by remember { mutableStateOf(false) }
+    var secondsLeft by remember { mutableIntStateOf(15) }
+    var adWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
+
+    LaunchedEffect(started) {
+        if (started) {
+            for (remaining in 15 downTo 1) {
+                secondsLeft = remaining
+                delay(1_000)
+            }
+            onFinished()
+        }
+    }
+
+    DisposableEffect(adWebView) {
+        onDispose {
+            adWebView?.stopLoading()
+            adWebView?.destroy()
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        background = Color.Black,
+        surface = Color(0xFF171717),
+        primary = Crema,
+        onBackground = Color.White,
+        onSurface = Color.White
+    )) {
+        if (started) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).also { web ->
+                            adWebView = web
+                            web.setBackgroundColor(android.graphics.Color.BLACK)
+                            web.settings.javaScriptEnabled = true
+                            web.settings.domStorageEnabled = true
+                            web.settings.javaScriptCanOpenWindowsAutomatically = false
+                            web.settings.setSupportMultipleWindows(false)
+                            web.settings.safeBrowsingEnabled = true
+                            web.webViewClient = object : android.webkit.WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: android.webkit.WebView,
+                                    request: android.webkit.WebResourceRequest
+                                ): Boolean {
+                                    val scheme = request.url.scheme?.lowercase()
+                                    return scheme != "http" && scheme != "https"
+                                }
+                                @Suppress("DEPRECATION")
+                                override fun shouldOverrideUrlLoading(
+                                    view: android.webkit.WebView,
+                                    url: String
+                                ): Boolean {
+                                    val scheme = android.net.Uri.parse(url).scheme?.lowercase()
+                                    return scheme != "http" && scheme != "https"
+                                }
+                            }
+                            web.webChromeClient = object : android.webkit.WebChromeClient() {
+                                override fun onCreateWindow(
+                                    view: android.webkit.WebView,
+                                    isDialog: Boolean,
+                                    isUserGesture: Boolean,
+                                    resultMsg: android.os.Message
+                                ): Boolean = false
+                            }
+                            web.loadUrl(ADSTERRA_SMARTLINK)
+                        }
+                    }
+                )
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
+                    color = Color(0xDD111111),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(
+                        "Publicidad · continúa en ${secondsLeft}s",
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("ECUA", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("TV", color = Color(0xFFFFD600), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("HD", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.height(20.dp))
+                Text("Publicidad", color = Crema, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Toca para abrir el anuncio. Después de 15 segundos entrarás a la agenda.",
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(22.dp))
+                Button(onClick = { started = true }) {
+                    Text("Ver publicidad y continuar")
+                }
+                TextButton(onClick = onFinished) {
+                    Text("Continuar sin publicidad", color = Color.LightGray)
                 }
             }
         }
@@ -343,7 +485,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                 if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
                 else controller?.show(WindowInsetsCompat.Type.systemBars())
             },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).size(48.dp)
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp).size(48.dp)
         ) {
             Text(
                 text = if (fullscreen) "⤡" else "⤢",
