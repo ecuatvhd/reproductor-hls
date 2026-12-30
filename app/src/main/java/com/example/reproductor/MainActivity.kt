@@ -34,72 +34,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val Fondo = Color(0xFF080808)
-
-private enum class EstadoEvento { SIN_FECHA, PROXIMO, LIVE, FINALIZADO, ELIMINADO }
-
-private fun inicioEvento(evento: Evento): Long? = try {
-    if (evento.fecha.isBlank() || evento.hora.isBlank()) null
-    else LocalDateTime.parse(
-        "${evento.fecha} ${evento.hora}",
-        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
-    ).atZone(ZoneId.of("America/Guayaquil")).toInstant().toEpochMilli()
-} catch (_: Exception) { null }
-
-private fun horaLocal(evento: Evento): String {
-    val inicio = inicioEvento(evento) ?: return evento.hora
-    return java.time.Instant.ofEpochMilli(inicio)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
-        .replace("AM", "a. m.").replace("PM", "p. m.")
-}
-
-private fun estadoEvento(evento: Evento, ahora: Long): EstadoEvento {
-    val inicio = inicioEvento(evento) ?: return EstadoEvento.SIN_FECHA
-    val transcurrido = ahora - inicio
-    return when {
-        transcurrido < 0L -> EstadoEvento.PROXIMO
-        transcurrido < 7_200_000L -> EstadoEvento.LIVE
-        transcurrido < 7_260_000L -> EstadoEvento.FINALIZADO
-        else -> EstadoEvento.ELIMINADO
-    }
-}
-
-private fun minutoPartido(evento: Evento, ahora: Long): String {
-    val inicio = inicioEvento(evento) ?: return ""
-    val minutos = ((ahora - inicio).coerceAtLeast(0L) / 60_000L).toInt()
-    return when {
-        minutos < 45 -> "${minutos + 1}\u0027"
-        minutos < 60 -> "ET"
-        minutos < 105 -> "${minutos - 14}\u0027"
-        else -> ""
-    }
-}
-
-@Composable
-private fun EstadoEtiqueta(estado: EstadoEvento, minuto: String) {
-    if (estado == EstadoEvento.SIN_FECHA || estado == EstadoEvento.PROXIMO) return
-    if (estado == EstadoEvento.LIVE) {
-        val transition = rememberInfiniteTransition(label = "liveBlink")
-        val alpha by transition.animateFloat(
-            initialValue = 1f, targetValue = 0.25f,
-            animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
-            label = "liveAlpha"
-        )
-        Text("LIVE  $minuto", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 3.dp).background(Color.Red, RoundedCornerShape(4.dp))
-                .alpha(alpha).padding(horizontal = 7.dp, vertical = 2.dp))
-    } else {
-        Text("FINALIZADO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 3.dp).background(Color.DarkGray, RoundedCornerShape(4.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp))
-    }
-}
 
 private val Crema = Color(0xFFE8D9B5)
 
@@ -119,8 +55,6 @@ private fun EcuatvApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
     val scope = rememberCoroutineScope()
-    var reloj by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { reloj = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
 
     suspend fun cargarEventos() {
         cargando = true
@@ -196,7 +130,7 @@ private fun EcuatvApp() {
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(eventos.filter { estadoEvento(it, reloj) != EstadoEvento.ELIMINADO }) { evento ->
+                        items(eventos) { evento ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF191919)),
                                 shape = RoundedCornerShape(12.dp),
@@ -207,8 +141,7 @@ private fun EcuatvApp() {
                                         Text(evento.titulo, color = Color.White, fontWeight = FontWeight.Bold,
                                             fontSize = 16.sp, modifier = Modifier.weight(1f))
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text(horaLocal(evento), color = Crema, fontWeight = FontWeight.Bold)
-                                            EstadoEtiqueta(estadoEvento(evento, reloj), minutoPartido(evento, reloj))
+                                            Text(evento.hora, color = Crema, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -323,7 +256,15 @@ private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
                         return scheme != "http" && scheme != "https"
                     }
                 }
-                webChromeClient = android.webkit.WebChromeClient()
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    // Rechaza window.open(), target=_blank y ventanas emergentes.
+                    override fun onCreateWindow(
+                        view: android.webkit.WebView,
+                        isDialog: Boolean,
+                        isUserGesture: Boolean,
+                        resultMsg: android.os.Message
+                    ): Boolean = false
+                }
                 loadUrl(url)
             }
         }
