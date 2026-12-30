@@ -6,82 +6,57 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URL
 
-data class Evento(
-    val clase: String,
-    val titulo: String,
-    val hora: String,
-    val fecha: String,
-    val canales: List<Canal>
-)
-
-data class Canal(
-    val nombre: String,
-    val calidad: String,
-    val url: String
-)
+data class Evento(val clase: String, val titulo: String, val hora: String, val fecha: String, val canales: List<Canal>)
+data class Canal(val nombre: String, val calidad: String, val url: String)
 
 object EventRepository {
-    private const val EVENTOS_URL =
-        "https://raw.githubusercontent.com/ecuatvhd/ecuatv/main/eventos.js"
-    private const val FECHAS_URL =
-        "https://raw.githubusercontent.com/ecuatvhd/reproductor-hls/feature/ecuatvhd-app/fechas_eventos.json"
+    private const val EVENTOS_URL = "https://raw.githubusercontent.com/ecuatvhd/ecuatv/main/eventos.js"
+    private const val EVENTOS_NUEVOS_URL = "https://raw.githubusercontent.com/ecuatvhd/ecuatv/main/eventos2.js"
+    private const val FECHAS_URL = "https://raw.githubusercontent.com/ecuatvhd/reproductor-hls/feature/ecuatvhd-app/fechas_eventos.json"
     private const val WEB_BASE = "https://ecuatvhd.github.io/"
 
     suspend fun cargar(): List<Evento> = withContext(Dispatchers.IO) {
-        fun descargar(url: String): String =
-            URL(url).openConnection().apply {
-                connectTimeout = 15000
-                readTimeout = 15000
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("User-Agent", "ECUATVHD-Android")
-            }.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+        fun descargar(url: String): String = URL(url).openConnection().apply {
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "ECUATVHD-Android")
+        }.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
 
-        val source = descargar(EVENTOS_URL)
-        val start = source.indexOf('[')
-        val end = source.lastIndexOf(']')
-        require(start >= 0 && end > start) { "Formato de eventos.js no válido" }
-        val array = JSONArray(source.substring(start, end + 1))
+        fun leerArray(source: String): JSONArray {
+            val start = source.indexOf('[')
+            val end = source.lastIndexOf(']')
+            require(start >= 0 && end > start) { "Formato de eventos no válido" }
+            return JSONArray(source.substring(start, end + 1))
+        }
 
-        val fechasPorTitulo = try {
-            val fechasJson = JSONObject(descargar(FECHAS_URL)).optJSONArray("eventos") ?: JSONArray()
+        val arrays = mutableListOf(leerArray(descargar(EVENTOS_URL)))
+        try { arrays.add(leerArray(descargar(EVENTOS_NUEVOS_URL))) } catch (_: Exception) { }
+
+        val fechas = try {
+            val json = JSONObject(descargar(FECHAS_URL)).optJSONArray("eventos") ?: JSONArray()
             buildMap {
-                for (i in 0 until fechasJson.length()) {
-                    val item = fechasJson.getJSONObject(i)
+                for (i in 0 until json.length()) {
+                    val item = json.getJSONObject(i)
                     val titulo = item.optString("titulo", "").trim()
                     val fecha = item.optString("fecha", "").trim()
                     if (titulo.isNotBlank() && fecha.isNotBlank()) put(titulo, fecha)
                 }
             }
-        } catch (_: Exception) {
-            emptyMap()
-        }
+        } catch (_: Exception) { emptyMap() }
 
         buildList {
-            for (i in 0 until array.length()) {
+            for (array in arrays) for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
                 val titulo = item.optString("titulo", "Evento")
-                val channelsJson = item.optJSONArray("canales") ?: JSONArray()
+                val channelJson = item.optJSONArray("canales") ?: JSONArray()
                 val channels = buildList {
-                    for (j in 0 until channelsJson.length()) {
-                        val channel = channelsJson.getJSONObject(j)
-                        add(
-                            Canal(
-                                nombre = channel.optString("nombre", "Canal"),
-                                calidad = channel.optString("calidad", ""),
-                                url = channel.optString("url", "")
-                            )
-                        )
+                    for (j in 0 until channelJson.length()) {
+                        val ch = channelJson.getJSONObject(j)
+                        add(Canal(ch.optString("nombre", "Canal"), ch.optString("calidad", ""), ch.optString("url", "")))
                     }
                 }.filter { it.url.isNotBlank() }
-                add(
-                    Evento(
-                        clase = item.optString("clase", ""),
-                        titulo = titulo,
-                        hora = item.optString("hora", ""),
-                        fecha = fechasPorTitulo[titulo] ?: "",
-                        canales = channels
-                    )
-                )
+                add(Evento(item.optString("clase", ""), titulo, item.optString("hora", ""), fechas[titulo] ?: "", channels))
             }
         }.filter { it.canales.isNotEmpty() }
     }
