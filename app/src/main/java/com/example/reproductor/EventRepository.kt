@@ -6,7 +6,7 @@ import org.json.JSONArray
 import java.net.URL
 
 data class Evento(val clase: String, val titulo: String, val hora: String, val canales: List<Canal>)
-data class Canal(val nombre: String, val calidad: String, val url: String, val tipo: String = "")
+data class Canal(val nombre: String, val calidad: String, val url: String, val tipo: String = "", val contadorId: String = "")
 
 object EventRepository {
     // La agenda vuelve a leerse directamente desde eventos.js, sin fechas_eventos.json.
