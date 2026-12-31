@@ -27,7 +27,7 @@ object ChannelRepository {
                     val item = array.optJSONObject(i) ?: continue
                     val nombre = item.optString("nombre", "Canal").trim()
                     val urlCanal = item.optString("url", "").trim()
-                    if (nombre.isNotBlank() && urlCanal.startsWith("https://")) {
+                    if (nombre.isNotBlank() && (urlCanal.startsWith("https://", ignoreCase = true) || urlCanal.startsWith("http://", ignoreCase = true))) {
                         add(Canal(nombre, item.optString("calidad", ""), urlCanal,
                             item.optString("tipo", tipoPorDefecto)))
                     }
