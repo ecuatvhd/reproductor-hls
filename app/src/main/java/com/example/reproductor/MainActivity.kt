@@ -26,6 +26,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.time.LocalDate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
@@ -49,6 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 
 private val Fondo = Color(0xFF080808)
 private val Crema = Color(0xFFE8D9B5)
+
+private fun counterSlug(value: String): String =
+    value.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifBlank { "canal" }
 
 class MainActivity : ComponentActivity() {
     var pipPlaybackActive: Boolean = false
@@ -118,6 +126,22 @@ private fun EcuatvApp() {
         busqueda = ""
         if (seccion != Seccion.INICIO) cargarCatalogo(seccion)
     }
+    // El contador es independiente del reproductor: cualquier fallo de red se ignora.
+    LaunchedEffect(canalSeleccionado?.contadorId) {
+        val channelId = canalSeleccionado?.contadorId ?: return@LaunchedEffect
+        if (channelId.isBlank()) return@LaunchedEffect
+        val sessionId = UUID.randomUUID().toString().replace("-", "")
+        try {
+            while (isActive) {
+                withContext(Dispatchers.IO) { ViewerCounter.send(sessionId, channelId, "ping") }
+                delay(30_000L)
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                ViewerCounter.send(sessionId, channelId, "stop")
+            }
+        }
+    }
     BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Fondo, surface = Color(0xFF171717),
@@ -157,13 +181,13 @@ private fun EcuatvApp() {
                     when (seccion) {
                         Seccion.INICIO -> AgendaContent(eventos, cargando, error,
                             onRetry = { scope.launch { cargarEventos() } },
-                            onSelect = { canalSeleccionado = it })
+                            onSelect = { canalSeleccionado = it.copy(contadorId = "sports-${counterSlug(it.nombre)}") })
                         Seccion.DEPORTES -> CatalogoContent(deportes, cargandoCatalogo, errorCatalogo, busqueda,
                             onRetry = { scope.launch { cargarCatalogo(Seccion.DEPORTES) } },
                             onSelect = { canalSeleccionado = it })
                         Seccion.TV -> CatalogoContent(tv, cargandoCatalogo, errorCatalogo, busqueda,
                             onRetry = { scope.launch { cargarCatalogo(Seccion.TV) } },
-                            onSelect = { canalSeleccionado = it })
+                            onSelect = { canalSeleccionado = it.copy(contadorId = "tv-${counterSlug(it.nombre)}") })
                     }
                 }
                 NavigationBar(containerColor = Color(0xFF111111), contentColor = Crema,
@@ -204,7 +228,7 @@ private fun AgendaContent(eventos: List<Evento>, cargando: Boolean, error: Strin
                             var enfocado by remember(canal.nombre) { mutableStateOf(false) }
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).onFocusChanged { enfocado = it.isFocused }
                                 .focusable().background(if (enfocado) Crema else Color(0xFF252525), RoundedCornerShape(8.dp))
-                                .clickable { onSelect(canal) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                .clickable { onSelect(canal.copy(contadorId = "event-${counterSlug(evento.titulo)}-${counterSlug(canal.nombre)}")) }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(canal.nombre, color = if (enfocado) Color.Black else Crema, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 Text(canal.calidad, color = if (enfocado) Color.DarkGray else Color.LightGray, fontSize = 12.sp)
