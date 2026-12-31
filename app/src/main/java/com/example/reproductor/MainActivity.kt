@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -44,9 +43,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 
 private val Fondo = Color(0xFF080808)
-
 private val Crema = Color(0xFFE8D9B5)
 
 class MainActivity : ComponentActivity() {
@@ -60,13 +61,9 @@ class MainActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val alarms = getSystemService(android.app.AlarmManager::class.java)
-            if (!alarms.canScheduleExactAlarms()) {
-                runCatching {
-                    startActivity(android.content.Intent(
-                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                        android.net.Uri.parse("package:$packageName")
-                    ))
-                }
+            if (!alarms.canScheduleExactAlarms()) runCatching {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    android.net.Uri.parse("package:$packageName")))
             }
         }
         setContent { EcuatvApp() }
@@ -80,6 +77,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class Seccion { INICIO, DEPORTES, TV }
+
 @Composable
 private fun EcuatvApp() {
     val context = LocalContext.current
@@ -87,59 +86,55 @@ private fun EcuatvApp() {
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
+    var seccion by remember { mutableStateOf(Seccion.INICIO) }
+    var deportes by remember { mutableStateOf<List<Canal>>(emptyList()) }
+    var tv by remember { mutableStateOf<List<Canal>>(emptyList()) }
+    var cargandoCatalogo by remember { mutableStateOf(false) }
+    var errorCatalogo by remember { mutableStateOf<String?>(null) }
+    var busqueda by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     suspend fun cargarEventos() {
-        cargando = true
-        error = null
+        cargando = true; error = null
         try {
             eventos = EventRepository.cargar()
             EventNotificationScheduler.schedule(context, eventos)
             if (eventos.isEmpty()) error = "Todavía no hay eventos disponibles."
         } catch (e: Exception) {
             error = "No se pudieron cargar los eventos. Comprueba tu conexión e inténtalo otra vez."
-        } finally {
-            cargando = false
-        }
+        } finally { cargando = false }
     }
-
-    LaunchedEffect(Unit) {
-        cargarEventos()
+    suspend fun cargarCatalogo(seccionActual: Seccion) {
+        cargandoCatalogo = true; errorCatalogo = null
+        try {
+            if (seccionActual == Seccion.DEPORTES) deportes = ChannelRepository.cargarDeportes()
+            if (seccionActual == Seccion.TV) tv = ChannelRepository.cargarTv()
+        } catch (e: Exception) {
+            errorCatalogo = "No se pudieron cargar los canales. Comprueba tu conexión e inténtalo otra vez."
+        } finally { cargandoCatalogo = false }
+    }
+    LaunchedEffect(Unit) { cargarEventos() }
+    LaunchedEffect(seccion) {
+        busqueda = ""
+        if (seccion != Seccion.INICIO) cargarCatalogo(seccion)
     }
     BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = Fondo,
-            surface = Color(0xFF171717),
-            primary = Crema,
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
-    ) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Fondo, surface = Color(0xFF171717),
+        primary = Crema, onBackground = Color.White, onSurface = Color.White)) {
         if (canalSeleccionado != null) {
             val canal = canalSeleccionado!!
             val url = EventRepository.resolverUrl(canal.url)
             if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
-                // Los HLS directos continúan usando exactamente el flujo actual de ExoPlayer.
                 HlsScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
             } else {
-                ScraperPlayerScreen(
-                    titulo = canal.nombre,
-                    url = url,
-                    onBack = { canalSeleccionado = null }
-                )
+                ScraperPlayerScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
             }
         } else {
-            Column(
-                Modifier.fillMaxSize().background(Fondo)
-                    .statusBarsPadding().navigationBarsPadding()
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.Center) {
+            Column(Modifier.fillMaxSize().background(Fondo).statusBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("ECUA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
                             Text("TV", color = Color(0xFFFFD600), fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
@@ -149,65 +144,71 @@ private fun EcuatvApp() {
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally))
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { scope.launch { cargarEventos() } }) {
-                        Text("ACTUALIZAR", color = Crema)
+                    if (seccion == Seccion.INICIO) {
+                        TextButton(onClick = { scope.launch { cargarEventos() } }) { Text("ACTUALIZAR", color = Crema) }
+                    } else {
+                        BasicTextField(value = busqueda, onValueChange = { busqueda = it },
+                            singleLine = true, textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            modifier = Modifier.widthIn(min = 100.dp, max = 190.dp).background(Color(0xFF202020), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                            decorationBox = { inner -> if (busqueda.isEmpty()) Text("Buscar canal…", color = Color.LightGray, fontSize = 14.sp); inner() })
                     }
                 }
-                when {
-                    cargando -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Crema)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (seccion) {
+                        Seccion.INICIO -> AgendaContent(eventos, cargando, error,
+                            onRetry = { scope.launch { cargarEventos() } },
+                            onSelect = { canalSeleccionado = it })
+                        Seccion.DEPORTES -> CatalogoContent(deportes, cargandoCatalogo, errorCatalogo, busqueda,
+                            onRetry = { scope.launch { cargarCatalogo(Seccion.DEPORTES) } },
+                            onSelect = { canalSeleccionado = it })
+                        Seccion.TV -> CatalogoContent(tv, cargandoCatalogo, errorCatalogo, busqueda,
+                            onRetry = { scope.launch { cargarCatalogo(Seccion.TV) } },
+                            onSelect = { canalSeleccionado = it })
                     }
-                    error != null -> Column(
-                        Modifier.fillMaxWidth().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(error!!, color = Color.White)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { scope.launch { cargarEventos() } }) {
-                            Text("Reintentar")
+                }
+                NavigationBar(containerColor = Color(0xFF111111), contentColor = Crema,
+                    modifier = Modifier.navigationBarsPadding()) {
+                    NavigationBarItem(selected = seccion == Seccion.INICIO, onClick = { seccion = Seccion.INICIO },
+                        icon = { Text("⌂", fontSize = 21.sp) }, label = { Text("Inicio") })
+                    NavigationBarItem(selected = seccion == Seccion.DEPORTES, onClick = { seccion = Seccion.DEPORTES },
+                        icon = { Text("⚽", fontSize = 19.sp) }, label = { Text("Canales Deportes") })
+                    NavigationBarItem(selected = seccion == Seccion.TV, onClick = { seccion = Seccion.TV },
+                        icon = { Text("▣", fontSize = 19.sp) }, label = { Text("Canales de TV") })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgendaContent(eventos: List<Evento>, cargando: Boolean, error: String?,
+    onRetry: () -> Unit, onSelect: (Canal) -> Unit) {
+    when {
+        cargando -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Crema) }
+        error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(error, color = Color.White); Spacer(Modifier.height(12.dp))
+            Button(onClick = onRetry) { Text("Reintentar") }
+        }
+        else -> LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(eventos) { evento ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF191919)),
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(evento.titulo, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            Text(EventTime.localTime(evento.hora), color = Crema, fontWeight = FontWeight.Bold)
                         }
-                    }
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(eventos) { evento ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF191919)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(evento.titulo, color = Color.White, fontWeight = FontWeight.Bold,
-                                            fontSize = 16.sp, modifier = Modifier.weight(1f))
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(EventTime.localTime(evento.hora), color = Crema, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    evento.canales.forEach { canal ->
-                                        var canalEnFoco by remember(canal.nombre) { mutableStateOf(false) }
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                                                .onFocusChanged { canalEnFoco = it.isFocused }
-                                                .focusable()
-                                                .background(
-                                                    if (canalEnFoco) Crema else Color(0xFF252525),
-                                                    RoundedCornerShape(8.dp)
-                                                )
-                                                .clickable { canalSeleccionado = canal }
-                                                .padding(horizontal = 12.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(canal.nombre, color = if (canalEnFoco) Color.Black else Crema, fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f))
-                                            Text(canal.calidad, color = if (canalEnFoco) Color.DarkGray else Color.LightGray, fontSize = 12.sp)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("▶", color = if (canalEnFoco) Color.Black else Color.White)
-                                        }
-                                    }
-                                }
+                        Spacer(Modifier.height(10.dp))
+                        evento.canales.forEach { canal ->
+                            var enfocado by remember(canal.nombre) { mutableStateOf(false) }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).onFocusChanged { enfocado = it.isFocused }
+                                .focusable().background(if (enfocado) Crema else Color(0xFF252525), RoundedCornerShape(8.dp))
+                                .clickable { onSelect(canal) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(canal.nombre, color = if (enfocado) Color.Black else Crema, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(canal.calidad, color = if (enfocado) Color.DarkGray else Color.LightGray, fontSize = 12.sp)
+                                Spacer(Modifier.width(8.dp)); Text("▶", color = if (enfocado) Color.Black else Color.White)
                             }
                         }
                     }
@@ -217,6 +218,45 @@ private fun EcuatvApp() {
     }
 }
 
+@Composable
+private fun CatalogoContent(canales: List<Canal>, cargando: Boolean, error: String?, busqueda: String,
+    onRetry: () -> Unit, onSelect: (Canal) -> Unit) {
+    val filtrados = remember(canales, busqueda) { canales.filter { it.nombre.contains(busqueda, ignoreCase = true) } }
+    when {
+        cargando -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Crema) }
+        error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(error, color = Color.White); Spacer(Modifier.height(12.dp)); Button(onClick = onRetry) { Text("Reintentar") }
+        }
+        filtrados.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(if (canales.isEmpty()) "No hay canales disponibles." else "No se encontraron canales.", color = Color.LightGray)
+        }
+        else -> LazyColumn(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(filtrados) { canal ->
+                var enfocado by remember(canal.nombre) { mutableStateOf(false) }
+                Card(onClick = { onSelect(canal) }, modifier = Modifier.fillMaxWidth()
+                    .onFocusChanged { enfocado = it.isFocused }.focusable(),
+                    colors = CardDefaults.cardColors(containerColor = if (enfocado) Crema else Color(0xFF191919)),
+                    shape = RoundedCornerShape(13.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).background(if (enfocado) Color(0xFF242424) else Color(0xFF292929), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center) {
+                            Text(canal.nombre.take(3).uppercase(), color = if (enfocado) Crema else Color.White,
+                                fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(canal.nombre, color = if (enfocado) Color.Black else Crema, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("CANAL EN VIVO", color = if (enfocado) Color.DarkGray else Color.LightGray, fontSize = 10.sp)
+                        }
+                        Text("LIVE", color = Color.Red, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
