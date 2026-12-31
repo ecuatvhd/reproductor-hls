@@ -181,10 +181,10 @@ private fun EcuatvApp() {
                     when (seccion) {
                         Seccion.INICIO -> AgendaContent(eventos, cargando, error,
                             onRetry = { scope.launch { cargarEventos() } },
-                            onSelect = { canalSeleccionado = it.copy(contadorId = "sports-${counterSlug(it.nombre)}") })
+                            onSelect = { canalSeleccionado = it })
                         Seccion.DEPORTES -> CatalogoContent(deportes, cargandoCatalogo, errorCatalogo, busqueda,
                             onRetry = { scope.launch { cargarCatalogo(Seccion.DEPORTES) } },
-                            onSelect = { canalSeleccionado = it })
+                            onSelect = { canalSeleccionado = it.copy(contadorId = "sports-${counterSlug(it.nombre)}") })
                         Seccion.TV -> CatalogoContent(tv, cargandoCatalogo, errorCatalogo, busqueda,
                             onRetry = { scope.launch { cargarCatalogo(Seccion.TV) } },
                             onSelect = { canalSeleccionado = it.copy(contadorId = "tv-${counterSlug(it.nombre)}") })
