@@ -1,6 +1,8 @@
 package com.example.reproductor
 
 import android.app.PictureInPictureParams
+import android.media.AudioManager
+import android.view.MotionEvent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
@@ -385,6 +387,66 @@ private fun HlsScreen(titulo: String, url: String, espectadores: Int, onBack: ()
     var fullscreen by remember { mutableStateOf(true) }
     var controlsVisible by remember(url) { mutableStateOf(true) }
     var showSubtitleDialog by remember(url) { mutableStateOf(false) }
+    var gestureLabel by remember(url) { mutableStateOf<String?>(null) }
+    var gestureLevel by remember(url) { mutableStateOf(0f) }
+    val gestureScope = rememberCoroutineScope()
+    val gestureListener = remember(activity, player) {
+        var downX = 0f
+        var downY = 0f
+        var startLevel = 0f
+        var active = false
+        var side = 0
+        var screenHeight = 1f
+        var maxVolume = 1
+        val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+        android.view.View.OnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x; downY = event.y; active = false
+                    side = if (event.x < view.width / 2f) 0 else 1
+                    screenHeight = view.height.coerceAtLeast(1).toFloat()
+                    maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    startLevel = if (side == 0) {
+                        val current = activity?.window?.attributes?.screenBrightness ?: -1f
+                        if (current >= 0f) current else runCatching {
+                            android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+                        }.getOrDefault(0.5f)
+                    } else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.y - downY
+                    if (!active && kotlin.math.abs(dy) > 18f && kotlin.math.abs(dy) > kotlin.math.abs(event.x - downX) * 1.15f) active = true
+                    if (active) {
+                        val level = (startLevel - dy / screenHeight).coerceIn(0f, 1f)
+                        if (side == 0) {
+                            activity?.window?.let { window ->
+                                val params = window.attributes
+                                params.screenBrightness = level.coerceAtLeast(0.01f)
+                                window.attributes = params
+                            }
+                            gestureLabel = "Brillo"
+                        } else {
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * maxVolume).toInt().coerceIn(0, maxVolume), 0)
+                            gestureLabel = "Volumen"
+                        }
+                        gestureLevel = level
+                        true
+                    } else false
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (active) {
+                        gestureScope.launch {
+                            delay(850L)
+                            gestureLabel = null
+                        }
+                        true
+                    } else false
+                }
+                else -> active
+            }
+        }
+    }
     DisposableEffect(activity) {
         val host = activity as? MainActivity
         host?.pipPlaybackActive = true
@@ -409,6 +471,7 @@ private fun HlsScreen(titulo: String, url: String, espectadores: Int, onBack: ()
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                     useController = true
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility: Int -> controlsVisible = visibility == View.VISIBLE })
+                    setOnTouchListener(gestureListener)
                     showController()
                 }
             },
@@ -417,6 +480,7 @@ private fun HlsScreen(titulo: String, url: String, espectadores: Int, onBack: ()
                 view.keepScreenOn = true
                 view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                 view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility: Int -> controlsVisible = visibility == View.VISIBLE })
+                view.setOnTouchListener(gestureListener)
             }
         )
         if (controlsVisible) PlayerBackButton(onBack = onBack)
@@ -444,6 +508,16 @@ private fun HlsScreen(titulo: String, url: String, espectadores: Int, onBack: ()
                 }
                 IconButton(onClick = { showSubtitleDialog = true }, modifier = Modifier.size(48.dp)) {
                     Text("CC", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (gestureLabel != null) {
+            Surface(Modifier.align(Alignment.Center).padding(18.dp), color = Color(0xCC151515), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.width(150.dp).padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (gestureLabel == "Brillo") "☀  Brillo" else "♫  Volumen", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(progress = { gestureLevel }, modifier = Modifier.fillMaxWidth(), color = Crema, trackColor = Color.DarkGray)
+                    Text("${(gestureLevel * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
                 }
             }
         }
