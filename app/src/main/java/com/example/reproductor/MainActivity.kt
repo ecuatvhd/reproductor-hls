@@ -607,7 +607,6 @@ private fun WebPlayerScreen(titulo: String, url: String, espectadores: Int, onBa
 }
 
 @Composable
-@Composable
 private fun ViewerCountForId(channelId: String) {
     var count by remember(channelId) { mutableStateOf(0) }
     LaunchedEffect(channelId) {
