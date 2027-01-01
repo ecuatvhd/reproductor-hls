@@ -94,6 +94,7 @@ private fun EcuatvApp() {
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
+    var espectadores by remember { mutableStateOf(0) }
     var seccion by remember { mutableStateOf(Seccion.INICIO) }
     var deportes by remember { mutableStateOf<List<Canal>>(emptyList()) }
     var tv by remember { mutableStateOf<List<Canal>>(emptyList()) }
@@ -142,6 +143,16 @@ private fun EcuatvApp() {
             }
         }
     }
+    LaunchedEffect(canalSeleccionado?.contadorId) {
+        val channelId = canalSeleccionado?.contadorId ?: return@LaunchedEffect
+        if (channelId.isBlank()) return@LaunchedEffect
+        espectadores = 0
+        while (isActive) {
+            val count = withContext(Dispatchers.IO) { ViewerCounter.fetchCount(channelId) }
+            if (count != null) espectadores = count
+            delay(10_000L)
+        }
+    }
     BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Fondo, surface = Color(0xFF171717),
@@ -150,9 +161,9 @@ private fun EcuatvApp() {
             val canal = canalSeleccionado!!
             val url = EventRepository.resolverUrl(canal.url)
             if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
-                HlsScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+                HlsScreen(titulo = canal.nombre, url = url, espectadores = espectadores, onBack = { canalSeleccionado = null })
             } else {
-                ScraperPlayerScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+                ScraperPlayerScreen(titulo = canal.nombre, url = url, espectadores = espectadores, onBack = { canalSeleccionado = null })
             }
         } else {
             Column(Modifier.fillMaxSize().background(Fondo).statusBarsPadding()) {
@@ -283,7 +294,7 @@ private fun CatalogoContent(canales: List<Canal>, cargando: Boolean, error: Stri
 }
 
 @Composable
-private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
+private fun ScraperPlayerScreen(titulo: String, url: String, espectadores: Int, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var hlsUrl by remember(url) { mutableStateOf<String?>(null) }
     var terminado by remember(url) { mutableStateOf(false) }
@@ -299,11 +310,13 @@ private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit)
         hlsUrl != null -> HlsScreen(
             titulo = titulo,
             url = hlsUrl!!,
+            espectadores = espectadores,
             onBack = onBack
         )
         terminado -> WebPlayerScreen(
             titulo = titulo,
             url = HlsScraper.decodePageUrl(url),
+            espectadores = espectadores,
             onBack = onBack
         )
         else -> Box(
@@ -321,7 +334,7 @@ private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit)
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
+private fun HlsScreen(titulo: String, url: String, espectadores: Int, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? ComponentActivity
     val controller = remember(activity) {
@@ -397,6 +410,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
                 view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility: Int -> controlsVisible = visibility == View.VISIBLE })
             }
         )
+        ViewerBadge(espectadores, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         if (controlsVisible) PlayerBackButton(onBack = onBack)
         if (controlsVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             IconButton(
@@ -431,7 +445,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
+private fun WebPlayerScreen(titulo: String, url: String, espectadores: Int, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? ComponentActivity
     val controller = remember(activity) {
@@ -543,7 +557,27 @@ private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
                 container
             }
         )
+        ViewerBadge(espectadores, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         PlayerBackButton(onBack = onBack)
+    }
+}
+
+@Composable
+private fun ViewerBadge(count: Int, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = Color(0xCC111111),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text("👁", color = Color.White, fontSize = 17.sp)
+            Text(count.toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("viendo", color = Color.LightGray, fontSize = 12.sp)
+        }
     }
 }
 
