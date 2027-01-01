@@ -44,6 +44,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -94,6 +98,7 @@ private fun EcuatvApp() {
     var cargando by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var canalSeleccionado by remember { mutableStateOf<Canal?>(null) }
+    var espectadores by remember { mutableStateOf(0) }
     var seccion by remember { mutableStateOf(Seccion.INICIO) }
     var deportes by remember { mutableStateOf<List<Canal>>(emptyList()) }
     var tv by remember { mutableStateOf<List<Canal>>(emptyList()) }
@@ -142,6 +147,16 @@ private fun EcuatvApp() {
             }
         }
     }
+    LaunchedEffect(canalSeleccionado?.contadorId) {
+        val channelId = canalSeleccionado?.contadorId ?: return@LaunchedEffect
+        if (channelId.isBlank()) return@LaunchedEffect
+        espectadores = 0
+        while (isActive) {
+            val count = withContext(Dispatchers.IO) { ViewerCounter.fetchCount(channelId) }
+            if (count != null) espectadores = count
+            delay(10_000L)
+        }
+    }
     BackHandler(enabled = canalSeleccionado != null) { canalSeleccionado = null }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Fondo, surface = Color(0xFF171717),
@@ -150,9 +165,9 @@ private fun EcuatvApp() {
             val canal = canalSeleccionado!!
             val url = EventRepository.resolverUrl(canal.url)
             if (url.substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
-                HlsScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+                HlsScreen(titulo = canal.nombre, url = url, espectadores = espectadores, onBack = { canalSeleccionado = null })
             } else {
-                ScraperPlayerScreen(titulo = canal.nombre, url = url, onBack = { canalSeleccionado = null })
+                ScraperPlayerScreen(titulo = canal.nombre, url = url, espectadores = espectadores, onBack = { canalSeleccionado = null })
             }
         } else {
             Column(Modifier.fillMaxSize().background(Fondo).statusBarsPadding()) {
@@ -182,10 +197,10 @@ private fun EcuatvApp() {
                         Seccion.INICIO -> AgendaContent(eventos, cargando, error,
                             onRetry = { scope.launch { cargarEventos() } },
                             onSelect = { canalSeleccionado = it })
-                        Seccion.DEPORTES -> CatalogoContent(deportes, cargandoCatalogo, errorCatalogo, busqueda,
+                        Seccion.DEPORTES -> CatalogoContent(deportes, cargandoCatalogo, errorCatalogo, busqueda, "sports",
                             onRetry = { scope.launch { cargarCatalogo(Seccion.DEPORTES) } },
                             onSelect = { canalSeleccionado = it.copy(contadorId = "sports-${counterSlug(it.nombre)}") })
-                        Seccion.TV -> CatalogoContent(tv, cargandoCatalogo, errorCatalogo, busqueda,
+                        Seccion.TV -> CatalogoContent(tv, cargandoCatalogo, errorCatalogo, busqueda, "tv",
                             onRetry = { scope.launch { cargarCatalogo(Seccion.TV) } },
                             onSelect = { canalSeleccionado = it.copy(contadorId = "tv-${counterSlug(it.nombre)}") })
                     }
@@ -232,6 +247,8 @@ private fun AgendaContent(eventos: List<Evento>, cargando: Boolean, error: Strin
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(canal.nombre, color = if (enfocado) Color.Black else Crema, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 Text(canal.calidad, color = if (enfocado) Color.DarkGray else Color.LightGray, fontSize = 12.sp)
+                                Spacer(Modifier.width(8.dp))
+                                ViewerCountForId("event-${counterSlug(evento.titulo)}-${counterSlug(canal.nombre)}")
                                 Spacer(Modifier.width(8.dp)); Text("▶", color = if (enfocado) Color.Black else Color.White)
                             }
                         }
@@ -243,7 +260,7 @@ private fun AgendaContent(eventos: List<Evento>, cargando: Boolean, error: Strin
 }
 
 @Composable
-private fun CatalogoContent(canales: List<Canal>, cargando: Boolean, error: String?, busqueda: String,
+private fun CatalogoContent(canales: List<Canal>, cargando: Boolean, error: String?, busqueda: String, contadorPrefijo: String,
     onRetry: () -> Unit, onSelect: (Canal) -> Unit) {
     val filtrados = remember(canales, busqueda) { canales.filter { it.nombre.contains(busqueda, ignoreCase = true) } }
     when {
@@ -274,6 +291,8 @@ private fun CatalogoContent(canales: List<Canal>, cargando: Boolean, error: Stri
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("CANAL EN VIVO", color = if (enfocado) Color.DarkGray else Color.LightGray, fontSize = 10.sp)
                         }
+                        ViewerCountForId("$contadorPrefijo-${counterSlug(canal.nombre)}")
+                        Spacer(Modifier.width(8.dp))
                         Text("LIVE", color = Color.Red, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                     }
                 }
@@ -283,7 +302,7 @@ private fun CatalogoContent(canales: List<Canal>, cargando: Boolean, error: Stri
 }
 
 @Composable
-private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
+private fun ScraperPlayerScreen(titulo: String, url: String, espectadores: Int, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var hlsUrl by remember(url) { mutableStateOf<String?>(null) }
     var terminado by remember(url) { mutableStateOf(false) }
@@ -299,11 +318,13 @@ private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit)
         hlsUrl != null -> HlsScreen(
             titulo = titulo,
             url = hlsUrl!!,
+            espectadores = espectadores,
             onBack = onBack
         )
         terminado -> WebPlayerScreen(
             titulo = titulo,
             url = HlsScraper.decodePageUrl(url),
+            espectadores = espectadores,
             onBack = onBack
         )
         else -> Box(
@@ -321,7 +342,7 @@ private fun ScraperPlayerScreen(titulo: String, url: String, onBack: () -> Unit)
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
+private fun HlsScreen(titulo: String, url: String, espectadores: Int, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? ComponentActivity
     val controller = remember(activity) {
@@ -363,6 +384,7 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
     }
     var fullscreen by remember { mutableStateOf(true) }
     var controlsVisible by remember(url) { mutableStateOf(true) }
+    var showSubtitleDialog by remember(url) { mutableStateOf(false) }
     DisposableEffect(activity) {
         val host = activity as? MainActivity
         host?.pipPlaybackActive = true
@@ -398,40 +420,76 @@ private fun HlsScreen(titulo: String, url: String, onBack: () -> Unit) {
             }
         )
         if (controlsVisible) PlayerBackButton(onBack = onBack)
-        if (controlsVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            IconButton(
-                onClick = {
-                    activity?.let {
-                        val params = PictureInPictureParams.Builder()
-                            .setAspectRatio(Rational(16, 9))
-                            .build()
-                        runCatching { it.enterPictureInPictureMode(params) }
-                    }
-                },
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(48.dp)
-            ) {
-                Text("▣", color = Color.White, fontSize = 25.sp)
+        if (controlsVisible) {
+            Row(Modifier.align(Alignment.TopEnd).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ViewerBadge(espectadores, compact = true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    IconButton(onClick = {
+                        activity?.let {
+                            val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+                            runCatching { it.enterPictureInPictureMode(params) }
+                        }
+                    }, modifier = Modifier.size(48.dp)) { Text("▣", color = Color.White, fontSize = 25.sp) }
+                }
+            }
+            Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(onClick = {
+                    fullscreen = !fullscreen
+                    if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
+                    else controller?.show(WindowInsetsCompat.Type.systemBars())
+                }, modifier = Modifier.size(48.dp)) {
+                    Text(if (fullscreen) "⤡" else "⤢", color = Color.White, fontSize = 25.sp)
+                }
+                IconButton(onClick = { showSubtitleDialog = true }, modifier = Modifier.size(48.dp)) {
+                    Text("CC", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        if (controlsVisible) IconButton(
-            onClick = {
-                fullscreen = !fullscreen
-                if (fullscreen) controller?.hide(WindowInsetsCompat.Type.systemBars())
-                else controller?.show(WindowInsetsCompat.Type.systemBars())
-            },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 12.dp).size(48.dp)
-        ) {
-            Text(
-                text = if (fullscreen) "⤡" else "⤢",
-                color = Color.White,
-                fontSize = 25.sp
-            )
+        if (showSubtitleDialog) {
+            val subtitleTracks = player.currentTracks.groups.flatMap { group ->
+                if (group.type == C.TRACK_TYPE_TEXT) {
+                    (0 until group.length).mapNotNull { index ->
+                        val language = group.getTrackFormat(index).language?.lowercase().orEmpty()
+                        val label = when {
+                            language.startsWith("es") -> "Español"
+                            language.startsWith("en") -> "Inglés"
+                            language.startsWith("pt") -> "Portugués"
+                            else -> null
+                        }
+                        if (label == null || !group.isTrackSupported(index)) null else Triple(label, group, index)
+                    }
+                } else emptyList()
+            }.distinctBy { it.first }
+            AlertDialog(onDismissRequest = { showSubtitleDialog = false },
+                title = { Text("Subtítulos") },
+                text = {
+                    Column {
+                        TextButton(onClick = {
+                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                            showSubtitleDialog = false
+                        }) { Text("Desactivar subtítulos") }
+                        subtitleTracks.forEach { (label, group, index) ->
+                            TextButton(onClick = {
+                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
+                                    .build()
+                                showSubtitleDialog = false
+                            }) { Text(label) }
+                        }
+                        if (subtitleTracks.isEmpty()) Text("Esta transmisión no ofrece subtítulos compatibles en español, inglés o portugués.")
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSubtitleDialog = false }) { Text("Cerrar") } })
         }
     }
 }
 
 @Composable
-private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
+private fun WebPlayerScreen(titulo: String, url: String, espectadores: Int, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? ComponentActivity
     val controller = remember(activity) {
@@ -543,7 +601,39 @@ private fun WebPlayerScreen(titulo: String, url: String, onBack: () -> Unit) {
                 container
             }
         )
+        ViewerBadge(espectadores, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         PlayerBackButton(onBack = onBack)
+    }
+}
+
+@Composable
+private fun ViewerCountForId(channelId: String) {
+    var count by remember(channelId) { mutableStateOf(0) }
+    LaunchedEffect(channelId) {
+        while (isActive) {
+            val latest = withContext(Dispatchers.IO) { ViewerCounter.fetchCount(channelId) }
+            if (latest != null) count = latest
+            delay(30_000L)
+        }
+    }
+    ViewerBadge(count, compact = true)
+}
+
+@Composable
+private fun ViewerBadge(count: Int, modifier: Modifier = Modifier, compact: Boolean = false) {
+    Surface(modifier = modifier, color = Color(0xFFD71920), shape = RoundedCornerShape(22.dp)) {
+        Row(Modifier.padding(horizontal = if (compact) 9.dp else 13.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Canvas(Modifier.size(if (compact) 16.dp else 19.dp)) {
+                drawOval(color = Color.White,
+                    topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.08f, size.height * 0.22f),
+                    size = androidx.compose.ui.geometry.Size(size.width * 0.84f, size.height * 0.56f),
+                    style = Stroke(width = 1.8.dp.toPx()))
+                drawCircle(Color.White, radius = size.minDimension * 0.14f)
+            }
+            Text(count.toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (compact) 12.sp else 15.sp)
+            if (!compact) Text("viendo", color = Color.White, fontSize = 12.sp)
+        }
     }
 }
 
